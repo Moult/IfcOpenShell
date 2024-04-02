@@ -1,0 +1,17 @@
+name: foo
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - working-directory: ./src/blenderbim/docs
+        run: |
+          sudo apt update && sudo apt install -y python3-pip
+          pip3 install furo sphinx-autoapi sphinx-copybutton
+          make html
+          git config --global user.name 'IfcOpenBot'
+          git config --global user.email 'IfcOpenBot@users.noreply.github.com'
+          git clone https://${{ secrets.GH_APIKEY }}@github.com/IfcOpenShell/blenderbim_org_static_html
