@@ -14,4 +14,8 @@ jobs:
           make html
           git config --global user.name 'IfcOpenBot'
           git config --global user.email 'IfcOpenBot@users.noreply.github.com'
-          git clone https://${{ secrets.GH_APIKEY }}@github.com/IfcOpenShell/blenderbim_org_static_html
+          git clone https://${{ secrets.GH_APIKEY }}@github.com/IfcOpenShell/blenderbim_org_docs
+          rm -rf blenderbim_org_docs/*
+          cp -r _build/html/* blenderbim_org_docs/
+          git -C blenderbim_org_docs add .
+          git -C blenderbim_org_docs commit -m "Build"
