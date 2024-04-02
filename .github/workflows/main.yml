@@ -19,3 +19,4 @@ jobs:
           cp -r _build/html/* blenderbim_org_docs/
           git -C blenderbim_org_docs add .
           git -C blenderbim_org_docs commit -m "Build"
+          git -C blenderbim_org_docs push
