@@ -1,0 +1,327 @@
+<title>Flush Faces Viewer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
+<style>
+  :root {
+    --bg: #f4f1ea; --panel: #ffffff; --fg: #1d1a16; --muted: #6b6257; --line: #ddd6c8;
+    --wall: #5a4d3b; --tool: #2f6d8f; --red: #d04a1a; --green: #3b8a4e; --accent: #2f6d8f;
+    --btn: #efe9dd; --btn-on: #2f6d8f; --btn-on-fg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #17150f; --panel: #221f18; --fg: #efe9dd; --muted: #a79d8f; --line: #3a352c;
+      --btn: #2d2920; --btn-on: #5aa0c4; --btn-on-fg: #0f0d09; --accent: #7fb6d6; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17150f; --panel: #221f18; --fg: #efe9dd; --muted: #a79d8f; --line: #3a352c;
+    --btn: #2d2920; --btn-on: #5aa0c4; --btn-on-fg: #0f0d09; --accent: #7fb6d6; color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: Inter, system-ui, sans-serif; font-size: 14px; }
+  .wrap { display: grid; grid-template-columns: 340px 1fr; height: 100vh; height: 100dvh; }
+  .panel { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto;
+           padding-block: 16px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: 16px; min-width: 0; }
+  .view { position: relative; min-width: 0; min-height: 320px; }
+  canvas { display: block; }
+  h1 { font-size: 17px; margin: 0 0 4px; letter-spacing: -0.01em; text-wrap: balance; }
+  .sub { color: var(--muted); margin: 0 0 14px; line-height: 1.4; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 16px 0 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  button { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--btn); color: var(--fg);
+           border-radius: 8px; padding: 7px 10px; cursor: pointer; text-align: left; }
+  button.on { background: var(--btn-on); color: var(--btn-on-fg); border-color: var(--btn-on); font-weight: 600; }
+  button.sc { width: 100%; }
+  label.chk { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
+  input[type=range] { width: 100%; }
+  .desc { border-left: 3px solid var(--accent); padding: 8px 10px; margin-top: 8px; line-height: 1.45; background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 0 8px 8px 0; }
+  .desc b { color: var(--accent); }
+  .desc.bad { border-color: var(--red); background: color-mix(in srgb, var(--red) 9%, transparent); }
+  .desc.bad b { color: var(--red); }
+  .legend { display: grid; grid-template-columns: 14px 1fr; gap: 4px 8px; align-items: center; color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+  .sw { width: 14px; height: 14px; border-radius: 3px; }
+  .hint { position: absolute; left: 12px; bottom: 10px; font-size: 12px; color: var(--muted); background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 4px 8px; border-radius: 6px; pointer-events: none; }
+  .num { font-variant-numeric: tabular-nums; }
+  @media (max-width: 760px) {
+    .wrap { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; }
+    .panel { border-right: 0; border-bottom: 1px solid var(--line); max-height: 48vh;
+             padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+    .view { height: 52vh; }
+  }
+</style>
+
+<div class="wrap">
+  <aside class="panel">
+    <h1>Two faces that should be flush</h1>
+    <p class="sub">Issue #1948: a wall and a tool whose face should lie in the wall's face plane, sharing its top edge. The noise is microns, so it is drawn exaggerated. Drag to orbit, scroll to zoom.</p>
+
+    <h2>Scenario</h2>
+    <div class="row" id="scenarios"></div>
+    <div class="desc" id="desc"></div>
+
+    <h2>View</h2>
+    <div class="row" id="views"></div>
+
+    <h2>Show</h2>
+    <label class="chk"><input type="checkbox" id="lift" checked> lift the tool off the wall (exploded)</label>
+    <label class="chk"><input type="checkbox" id="band" checked> the wall face's tolerance band (±tol)</label>
+    <label class="chk"><input type="checkbox" id="plane" checked> best-fit plane of the tool face and its crossing line with the wall plane</label>
+    <label class="chk"><input type="checkbox" id="unc" checked> the curve's position uncertainty T (true size)</label>
+    <label class="chk"><input type="checkbox" id="fat" checked> the damaged vertex (2.84 m) and the window it reaches</label>
+    <label class="chk"><input type="checkbox" id="marks" checked> section A–A and view B marks</label>
+
+    <h2>Exaggeration of the noise</h2>
+    <input type="range" id="exag" min="0" max="100" value="60">
+    <div class="legend" style="grid-template-columns: 1fr;"><span id="exagtxt"></span></div>
+
+    <h2>Legend</h2>
+    <div class="legend">
+      <span class="sw" style="background:#cdbfa6"></span><span>wall (10 × 0.25 × 3 m); its front face is the wall face, plane y = 0</span>
+      <span class="sw" style="background:#5f9ec2"></span><span>tool: a box occupying the wall's top 0.2 m; its front face is the tool face</span>
+      <span class="sw" style="background:#111"></span><span>shared edge: top edge of both faces</span>
+      <span class="sw" style="background:#f0b48f"></span><span>tolerance band: within ±1e-5 of the wall face everything counts as "on" it</span>
+      <span class="sw" style="background:#d04a1a"></span><span>crossing line of the two planes; red tube = the uncertainty T OpenCASCADE records</span>
+      <span class="sw" style="background:#e4a24a"></span><span>damaged vertex with its 2.84 m tolerance; grey box = the window opening cut next</span>
+    </div>
+  </aside>
+  <div class="view" id="view"><div class="hint" id="hint"></div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+  // ---------------- geometry of the reproduction file (metres) ----------------
+  const L = 10, W = 0.25, H = 3, ZB = 2.8, h = H - ZB, TOL = 1e-5;
+  const WIN = { x: 2.5, z: 1.5, w: 1.5, hgt: 2.0 };
+  // three.js axes: X = along the wall, Y = up (IFC z), Z = out of the wall face (IFC y). The wall face is Z = 0.
+
+  // real offsets of the tool face's four corners from the wall plane: [near-bottom, near-top, far-bottom, far-top]
+  const SCEN = [
+    { name: '1. exactly the same plane', d: [0, 0, 0, 0], ok: true,
+      text: 'All four corners of the tool face sit exactly on the wall plane (or differ by double-precision rounding, ~1e-16 m). OpenCASCADE sees <b>one plane</b>: the faces are tangent, nothing to intersect. <b>Fine.</b>' },
+    { name: '2. tiny angle, face still flat', d: [1e-6, 0, 1e-6, 0], ok: true,
+      text: 'Both bottom corners are 1 µm off the plane, the top corners exact. The face is tilted but flat, and its plane contains the shared edge, so the <b>crossing line of the two planes is the shared edge itself</b>. Clipped to the face there is nothing left: no intersection curve is built. <b>Fine.</b>' },
+    { name: '3. tiny angle, face twisted', d: [0, 0, 1e-6, 0], ok: false,
+      text: 'Only the far bottom corner is 1 µm off. The face is <b>twisted</b>, and the best-fit plane OpenCASCADE uses for it crosses the wall plane <b>through the face</b>, from mid-height at the near end to the middle of the shared edge. A 5 m intersection curve is built; because the faces are within tolerance of each other everywhere, its position uncertainty is tol / angle = <b>4.2 m</b>. That radius is used for snapping: the near vertical edge and its vertices end up with a <b>2.84 m tolerance</b>, which reaches the window, and the window cut fails. <b>This is the bug.</b>' },
+    { name: '4. clear angle', d: [0, 0, 1e-3, 0], ok: true,
+      text: 'The far bottom corner is 1 mm off: the face leaves the wall\'s tolerance band within a few centimetres. The same crossing line exists, but its uncertainty is tol / angle = <b>4 mm</b>: the curve is well located and the cut is ordinary. <b>Fine.</b>' },
+  ];
+
+  // ---------------- colours ----------------
+  const C = { wall: 0xcdbfa6, wallEdge: 0x5a4d3b, tool: 0x5f9ec2, toolEdge: 0x1f4f6a, band: 0xf0b48f, red: 0xd04a1a,
+              green: 0x3b8a4e, fat: 0xe4a24a, win: 0x8a8a8a, ink: 0x111111 };
+
+  // ---------------- renderer / scene ----------------
+  const view = document.getElementById('view');
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.localClippingEnabled = true;
+  view.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 500);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = 0.12;
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x887766, 0.9));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.7); sun.position.set(-6, 12, 10); scene.add(sun);
+
+  const root = new THREE.Group(); scene.add(root);
+  let clipPlanes = [];
+
+  function mat(color, opacity, extra) {
+    const m = new THREE.MeshStandardMaterial(Object.assign({ color, transparent: opacity < 1, opacity, roughness: 0.85, metalness: 0,
+      side: THREE.DoubleSide, depthWrite: opacity >= 0.99 }, extra || {}));
+    m.clippingPlanes = clipPlanes; m.clipShadows = true; return m;
+  }
+  function lineMat(color, width) { const m = new THREE.LineBasicMaterial({ color, linewidth: width || 1 }); m.clippingPlanes = clipPlanes; return m; }
+  function box(x0, x1, y0, y1, z0, z1, material) {
+    const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+    const m = new THREE.Mesh(g, material); m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2); return m;
+  }
+  function edges(mesh, color) { const e = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry), lineMat(color)); e.position.copy(mesh.position); e.quaternion.copy(mesh.quaternion); return e; }
+  function tube(a, b, r, material) {
+    const d = new THREE.Vector3().subVectors(b, a); const len = d.length();
+    const g = new THREE.CylinderGeometry(r, r, len, 24, 1, false); const m = new THREE.Mesh(g, material);
+    m.position.copy(a).addScaledVector(d, 0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize()); return m;
+  }
+  function label(text, color, scale) {
+    const cv = document.createElement('canvas'); const ctx = cv.getContext('2d');
+    const fs = 44; ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`;
+    const wpx = Math.ceil(ctx.measureText(text).width) + 36; cv.width = wpx; cv.height = fs + 28;
+    ctx.font = `600 ${fs}px Inter, system-ui, sans-serif`; ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.fillText(text, 18, cv.height / 2);
+    const tex = new THREE.CanvasTexture(cv); tex.minFilter = THREE.LinearFilter;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+    const k = (scale || 1) * 0.0055; s.scale.set(cv.width * k, cv.height * k, 1); s.renderOrder = 10; return s;
+  }
+  function at(obj, x, y, z) { obj.position.set(x, y, z); return obj; }
+
+  // ---------------- state ----------------
+  const ui = { sc: 2, view: '3d', lift: true, band: true, plane: true, unc: true, fat: true, marks: true, exag: 60 };
+
+  // display offset of the largest corner, metres, from the slider (log scale 0.01 .. 1 m)
+  function displayOffset() { return Math.pow(10, -2 + 2 * ui.exag / 100); }
+
+  function build() {
+    while (root.children.length) root.remove(root.children[0]);
+    const sc = SCEN[ui.sc];
+    const dmax = Math.max(...sc.d, 0);
+    // exaggeration factor E: real offsets × E = display offset. Scenario 1 has no offset; use the factor of 1 µm.
+    const E = displayOffset() / (dmax > 0 ? dmax : 1e-6);
+    const off = sc.d.map(v => v * E);          // displayed corner offsets along +Z
+    const lift = ui.lift ? 1.2 : 0;
+    const bandT = TOL * E;                     // displayed half-thickness of the tolerance band
+
+    // wall
+    const wall = box(0, L, 0, H, -W, 0, mat(C.wall, 0.55)); root.add(wall); root.add(edges(wall, C.wallEdge));
+    // wall front face outline (the wall face plane)
+    // window opening (second cut), drawn through the wall
+    if (ui.fat) {
+      const win = box(WIN.x - WIN.w / 2, WIN.x + WIN.w / 2, WIN.z - WIN.hgt / 2, WIN.z + WIN.hgt / 2, -W - 0.05, 0.05, mat(C.win, 0.35));
+      root.add(win); root.add(edges(win, 0x444444));
+      root.add(at(label('window opening: the next cut', '#444', 0.9), WIN.x, WIN.z - WIN.hgt / 2 - 0.22, 0.1));
+    }
+    // strip the tool occupies (dashed look via thin edges)
+    const strip = box(0, L, ZB, H, -W, 0, mat(C.tool, 0.08)); root.add(strip); root.add(edges(strip, C.toolEdge));
+
+    // tool: 8 corners, the front face's corners carry the offsets. Order: near-bottom, near-top, far-bottom, far-top (front, Z = off)
+    const yb = ZB + lift, yt = H + lift;
+    const P = {
+      a: new THREE.Vector3(0, yb, off[0]), b: new THREE.Vector3(0, yt, off[1]), c: new THREE.Vector3(L, yb, off[2]), d: new THREE.Vector3(L, yt, off[3]),
+      e: new THREE.Vector3(0, yb, -W), f: new THREE.Vector3(0, yt, -W), g: new THREE.Vector3(L, yb, -W), k: new THREE.Vector3(L, yt, -W),
+    };
+    const quads = [['a', 'c', 'd', 'b'], ['e', 'f', 'k', 'g'], ['a', 'b', 'f', 'e'], ['c', 'g', 'k', 'd'], ['b', 'd', 'k', 'f'], ['a', 'e', 'g', 'c']];
+    const verts = []; quads.forEach(q => { const [p0, p1, p2, p3] = q.map(n => P[n]); verts.push(p0, p1, p2, p0, p2, p3); });
+    const tg = new THREE.BufferGeometry().setFromPoints(verts); tg.computeVertexNormals();
+    const tool = new THREE.Mesh(tg, mat(C.tool, 0.45)); root.add(tool);
+    const toolLines = []; quads.forEach(q => { for (let i = 0; i < 4; i++) toolLines.push(P[q[i]], P[q[(i + 1) % 4]]); });
+    root.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(toolLines), lineMat(C.toolEdge)));
+    // the tool face itself, slightly emphasised
+    const fg = new THREE.BufferGeometry().setFromPoints([P.a, P.c, P.d, P.a, P.d, P.b]); fg.computeVertexNormals();
+    root.add(new THREE.Mesh(fg, mat(C.tool, 0.55)));
+    // shared edge (black): top edge of the wall face, and of the tool face
+    root.add(tube(new THREE.Vector3(0, H, 0), new THREE.Vector3(L, H, 0), 0.035, mat(C.ink, 1)));
+    root.add(tube(P.b, P.d, 0.035, mat(C.ink, 1)));
+    if (lift) { [0, L].forEach(x => root.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, H, 0), new THREE.Vector3(x, H + lift, 0)]), lineMat(C.toolEdge)))); }
+    // the noisy corners
+    sc.d.forEach((v, i) => { if (v > 0) { const p = [P.a, P.b, P.c, P.d][i]; root.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.09, 20, 14), mat(C.red, 1)), p.x, p.y, p.z)); } });
+
+    // tolerance band
+    if (ui.band) {
+      const band = box(-0.2, L + 0.2, -0.2, H + lift + 0.2, -bandT, bandT, mat(C.band, 0.22)); root.add(band); root.add(edges(band, C.band));
+      root.add(at(label(`tolerance band: ±1e-5 m, drawn ×${fmt(E)} = ±${fmtm(bandT)}`, '#b0612c', 0.9), L * 0.5, -0.45, bandT + 0.05));
+    }
+
+    // best-fit plane of the tool face and the crossing line with the wall plane (Z = 0)
+    const corners = [P.a, P.b, P.c, P.d];
+    const info = { curve: null, T: null };
+    if (ui.plane && dmax > 0) {
+      const cen = corners.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(0.25);
+      // least-squares plane: normal = eigenvector of smallest eigenvalue; for these near-planar quads the cross of the diagonals is accurate enough
+      const n = new THREE.Vector3().subVectors(P.d, P.a).cross(new THREE.Vector3().subVectors(P.b, P.c)).normalize();
+      if (n.z < 0) n.negate();
+      const pg = new THREE.PlaneGeometry(L + 1.2, h + 1.0);
+      const pm = new THREE.Mesh(pg, mat(C.red, 0.18)); pm.position.copy(cen); pm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n); root.add(pm);
+      root.add(edges(pm, C.red));
+      // crossing line with Z = 0: points (x, y, 0) with n·(p − cen) = 0  →  y = cen.y − (n.x (x − cen.x) − n.z cen.z) / n.y
+      const yAt = x => cen.y - (n.x * (x - cen.x) + n.z * (0 - cen.z)) / n.y;
+      const seg = clipToFace(yAt, yb, yt);
+      if (seg) {
+        const a = new THREE.Vector3(seg[0], yAt(seg[0]), 0), b = new THREE.Vector3(seg[1], yAt(seg[1]), 0);
+        const onEdge = Math.abs(a.y - yt) < 1e-6 && Math.abs(b.y - yt) < 1e-6;
+        if (onEdge) {
+          root.add(tube(a, b, 0.05, mat(C.green, 0.9)));
+          root.add(at(label('crossing line = the shared edge: nothing to build', '#3b8a4e', 1), L / 2, yt + 0.45, 0.2));
+        } else {
+          root.add(tube(a, b, 0.045, mat(C.red, 1)));
+          info.curve = [a, b];
+          const mid = a.clone().lerp(b, 0.5);
+          root.add(at(label('crossing line → intersection curve, 5 m long', '#d04a1a', 1), mid.x, mid.y - 0.45, 0.25));
+          // uncertainty T = tol / angle (true size, independent of the exaggeration)
+          const dreal = Math.max(...sc.d), theta = dreal / (2 * h), T = TOL / theta; info.T = T;
+          if (ui.unc) {
+            const u = tube(a, b, T, mat(C.red, 0.10)); root.add(u);
+            [a, b].forEach(p => root.add(at(new THREE.Mesh(new THREE.SphereGeometry(T, 32, 20), mat(C.red, 0.08)), p.x, p.y, p.z)));
+            root.add(at(label(`position uncertainty T = tol / angle = ${fmtm(T)} (true size)`, '#d04a1a', 1), mid.x, mid.y + 0.9, T + 0.1));
+          }
+        }
+      }
+    }
+    // the damaged vertex and its tolerance ball (scenario 3 only)
+    if (ui.fat && !sc.ok) {
+      const r = 0.284 * L;
+      root.add(at(new THREE.Mesh(new THREE.SphereGeometry(r, 40, 24), mat(C.fat, 0.16)), 0, ZB + lift, 0));
+      root.add(at(new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 14), mat(C.fat, 1)), 0, ZB + lift, 0));
+      root.add(at(label(`vertex tolerance ${r.toFixed(2)} m: it swallows the window, so the next cut fails`, '#b7741a', 1), 0.3, ZB + lift - 0.6, r * 0.6));
+    }
+
+    // labels
+    root.add(at(label('wall face (plane y = 0)', '#5a4d3b', 1), L * 0.72, 1.1, 0.12));
+    root.add(at(label('tool face', '#1f4f6a', 1), L * 0.25, yb - 0.35, 0.3));
+    root.add(at(label('shared edge', '#111', 1), L + 0.9, H + lift, 0.1));
+
+    // section A–A and view B marks
+    if (ui.marks) {
+      const cutX = 5;
+      const sp = new THREE.Mesh(new THREE.PlaneGeometry(1.6, H + lift + 1.2), mat(C.red, 0.10));
+      sp.position.set(cutX, (H + lift + 0.6) / 2 - 0.3, 0.1); sp.rotation.y = Math.PI / 2; root.add(sp); root.add(edges(sp, C.red));
+      root.add(at(label('A', '#d04a1a', 1.4), cutX, -0.55, 0.9)); root.add(at(label('A', '#d04a1a', 1.4), cutX, H + lift + 0.95, -0.6));
+      root.add(at(label('section A–A: cut across the wall, looking along the shared edge', '#d04a1a', 0.9), cutX, -1.0, 0.9));
+      const dir = new THREE.Vector3(0, 0, -1), org = new THREE.Vector3(8.6, 1.5, 2.4);
+      root.add(new THREE.ArrowHelper(dir, org, 2.1, C.green, 0.4, 0.22));
+      root.add(at(label('B: looking straight at the wall face', '#3b8a4e', 1), 8.6, 1.5, 2.7));
+    }
+
+    // description + hint
+    const d = document.getElementById('desc'); d.className = 'desc' + (sc.ok ? '' : ' bad'); d.innerHTML = sc.text;
+    const t = document.getElementById('exagtxt');
+    t.innerHTML = `largest corner offset: real <span class="num">${fmtm(dmax)}</span>, drawn as <span class="num">${fmtm(dmax * E)}</span> (×${fmt(E)}). The tolerance band and the plane angle are exaggerated by the same factor; the uncertainty T and the 2.84 m vertex are drawn at true size.`;
+    document.getElementById('hint').textContent = ui.view === 'sec' ? 'Section A–A: everything beyond x = 5 is clipped away. You look along the shared edge, which is the black dot.'
+      : ui.view === 'front' ? 'View B: looking straight at the wall face. The crossing line is where the tool face\'s plane pierces this plane.'
+      : 'Drag to orbit, scroll to zoom, right-drag to pan.';
+  }
+
+  // clip the crossing line y(x) to the face rectangle x ∈ [0, L], y ∈ [yb, yt]
+  function clipToFace(yAt, yb, yt) {
+    let x0 = 0, x1 = L; const y0 = yAt(x0), y1 = yAt(x1);
+    const inside = y => y >= yb - 1e-9 && y <= yt + 1e-9;
+    if (!isFinite(y0) || !isFinite(y1)) return null;
+    const slope = (y1 - y0) / (x1 - x0);
+    if (Math.abs(slope) < 1e-12) return inside(y0) ? [x0, x1] : null;
+    const xs = [];
+    [[x0, y0], [x1, y1]].forEach(([x, y]) => { if (inside(y)) xs.push(x); });
+    [yb, yt].forEach(y => { const x = x0 + (y - y0) / slope; if (x >= x0 - 1e-9 && x <= x1 + 1e-9) xs.push(x); });
+    if (xs.length < 2) return null; xs.sort((p, q) => p - q);
+    const a = xs[0], b = xs[xs.length - 1]; return (b - a) > 1e-6 ? [a, b] : null;
+  }
+  function fmt(v) { return v >= 1000 ? Number(v.toPrecision(2)).toLocaleString('en', { maximumFractionDigits: 0 }) : v.toPrecision(2); }
+  function fmtm(v) { if (v === 0) return '0'; if (v >= 1) return v.toFixed(2) + ' m'; if (v >= 1e-3) return (v * 1e3).toFixed(1) + ' mm'; if (v >= 1e-6) return (v * 1e6).toFixed(1) + ' µm'; return v.toExponential(1) + ' m'; }
+
+  // ---------------- cameras ----------------
+  function setView(v) {
+    ui.view = v;
+    clipPlanes.length = 0;
+    if (v === '3d') { camera.position.set(-5, 7.5, 13); controls.target.set(5, 1.6, 0); }
+    if (v === 'sec') { camera.position.set(18, 2.9, 0.4); controls.target.set(5, 2.9, 0.4); clipPlanes.push(new THREE.Plane(new THREE.Vector3(-1, 0, 0), 5)); }
+    if (v === 'front') { camera.position.set(5, 1.6, 17); controls.target.set(5, 1.6, 0); }
+    renderer.clippingPlanes = clipPlanes;
+    document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+    build();
+  }
+
+  // ---------------- UI ----------------
+  const scDiv = document.getElementById('scenarios');
+  SCEN.forEach((s, i) => { const b = document.createElement('button'); b.className = 'sc'; b.textContent = s.name; b.onclick = () => { ui.sc = i; scDiv.querySelectorAll('button').forEach((x, j) => x.classList.toggle('on', j === i)); build(); }; if (i === ui.sc) b.classList.add('on'); scDiv.appendChild(b); });
+  const vDiv = document.getElementById('views');
+  [['3d', '3D'], ['sec', 'Section A–A'], ['front', 'View B (face-on)']].forEach(([v, t]) => { const b = document.createElement('button'); b.dataset.v = v; b.textContent = t; b.onclick = () => setView(v); vDiv.appendChild(b); });
+  ['lift', 'band', 'plane', 'unc', 'fat', 'marks'].forEach(id => document.getElementById(id).addEventListener('change', e => { ui[id] = e.target.checked; build(); }));
+  document.getElementById('exag').addEventListener('input', e => { ui.exag = +e.target.value; build(); });
+  try { const saved = localStorage.getItem('flush-viewer-sc'); if (saved !== null) { ui.sc = +saved; scDiv.querySelectorAll('button').forEach((x, j) => x.classList.toggle('on', j === ui.sc)); } } catch (e) {}
+  scDiv.addEventListener('click', () => { try { localStorage.setItem('flush-viewer-sc', String(ui.sc)); } catch (e) {} });
+
+  function resize() { const w = view.clientWidth, hh = view.clientHeight; renderer.setSize(w, hh, false); camera.aspect = w / hh; camera.updateProjectionMatrix(); }
+  window.addEventListener('resize', resize);
+  resize(); setView('3d');
+  (function loop() { controls.update(); renderer.render(scene, camera); requestAnimationFrame(loop); })();
+})();
+</script>
