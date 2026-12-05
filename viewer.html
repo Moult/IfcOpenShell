@@ -66,12 +66,12 @@
     <label class="chk"><input type="checkbox" id="lift" checked> lift the tool off the wall (exploded)</label>
     <label class="chk"><input type="checkbox" id="band" checked> the wall face's tolerance band (±tol)</label>
     <label class="chk"><input type="checkbox" id="plane" checked> best-fit plane of the tool face and its crossing line with the wall plane</label>
-    <label class="chk"><input type="checkbox" id="unc" checked> the curve's position uncertainty T (true size)</label>
-    <label class="chk"><input type="checkbox" id="fat" checked> the damaged vertex (2.84 m) and the window it reaches</label>
+    <label class="chk"><input type="checkbox" id="unc"> the curve's position uncertainty T (true size)</label>
+    <label class="chk"><input type="checkbox" id="fat"> the damaged vertex (2.84 m) and the window it reaches</label>
     <label class="chk"><input type="checkbox" id="marks" checked> section A–A and view B marks</label>
 
     <h2>Exaggeration of the noise</h2>
-    <input type="range" id="exag" min="0" max="100" value="60">
+    <input type="range" id="exag" min="0" max="100" value="45">
     <div class="legend" style="grid-template-columns: 1fr;"><span id="exagtxt"></span></div>
 
     <h2>Legend</h2>
@@ -103,7 +103,7 @@
     { name: '2. tiny angle, face still flat', d: [1e-6, 0, 1e-6, 0], ok: true,
       text: 'Both bottom corners are 1 µm off the plane, the top corners exact. The face is tilted but flat, and its plane contains the shared edge, so the <b>crossing line of the two planes is the shared edge itself</b>. Clipped to the face there is nothing left: no intersection curve is built. <b>Fine.</b>' },
     { name: '3. tiny angle, face twisted', d: [0, 0, 1e-6, 0], ok: false,
-      text: 'Only the far bottom corner is 1 µm off. The face is <b>twisted</b>, and the best-fit plane OpenCASCADE uses for it crosses the wall plane <b>through the face</b>, from mid-height at the near end to the middle of the shared edge. A 5 m intersection curve is built; because the faces are within tolerance of each other everywhere, its position uncertainty is tol / angle = <b>4.2 m</b>. That radius is used for snapping: the near vertical edge and its vertices end up with a <b>2.84 m tolerance</b>, which reaches the window, and the window cut fails. <b>This is the bug.</b>' },
+      text: 'Only the far bottom corner is 1 µm off. The face is <b>twisted</b>, and the best-fit plane OpenCASCADE uses for it crosses the wall plane <b>through the face</b>, from mid-height at the near end to the middle of the shared edge. A 5 m intersection curve is built; because the faces are within tolerance of each other everywhere, its position uncertainty is tol / angle, <b>about 4 m</b>. That radius is used for snapping: the near vertical edge and its vertices end up with a <b>2.84 m tolerance</b>, which reaches the window, and the window cut fails. <b>This is the bug.</b> Tick "position uncertainty" and "damaged vertex" below to see both at true size.' },
     { name: '4. clear angle', d: [0, 0, 1e-3, 0], ok: true,
       text: 'The far bottom corner is 1 mm off: the face leaves the wall\'s tolerance band within a few centimetres. The same crossing line exists, but its uncertainty is tol / angle = <b>4 mm</b>: the curve is well located and the cut is ordinary. <b>Fine.</b>' },
   ];
@@ -152,12 +152,12 @@
     ctx.fillRect(0, 0, cv.width, cv.height); ctx.fillStyle = color; ctx.textBaseline = 'middle'; ctx.fillText(text, 18, cv.height / 2);
     const tex = new THREE.CanvasTexture(cv); tex.minFilter = THREE.LinearFilter;
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-    const k = (scale || 1) * 0.0055; s.scale.set(cv.width * k, cv.height * k, 1); s.renderOrder = 10; return s;
+    const k = (scale || 1) * 0.0034; s.scale.set(cv.width * k, cv.height * k, 1); s.renderOrder = 10; return s;
   }
   function at(obj, x, y, z) { obj.position.set(x, y, z); return obj; }
 
   // ---------------- state ----------------
-  const ui = { sc: 2, view: '3d', lift: true, band: true, plane: true, unc: true, fat: true, marks: true, exag: 60 };
+  const ui = { sc: 2, view: '3d', lift: true, band: true, plane: true, unc: false, fat: false, marks: true, exag: 45 };
 
   // display offset of the largest corner, metres, from the slider (log scale 0.01 .. 1 m)
   function displayOffset() { return Math.pow(10, -2 + 2 * ui.exag / 100); }
@@ -208,7 +208,7 @@
 
     // tolerance band
     if (ui.band) {
-      const band = box(-0.2, L + 0.2, -0.2, H + lift + 0.2, -bandT, bandT, mat(C.band, 0.22)); root.add(band); root.add(edges(band, C.band));
+      const band = box(-0.2, L + 0.2, -0.2, H + lift + 0.2, -bandT, bandT, mat(C.band, 0.12)); root.add(band); root.add(edges(band, C.band));
       root.add(at(label(`tolerance band: ±1e-5 m, drawn ×${fmt(E)} = ±${fmtm(bandT)}`, '#b0612c', 0.9), L * 0.5, -0.45, bandT + 0.05));
     }
 
@@ -238,11 +238,13 @@
           const mid = a.clone().lerp(b, 0.5);
           root.add(at(label('crossing line → intersection curve, 5 m long', '#d04a1a', 1), mid.x, mid.y - 0.45, 0.25));
           // uncertainty T = tol / angle (true size, independent of the exaggeration)
-          const dreal = Math.max(...sc.d), theta = dreal / (2 * h), T = TOL / theta; info.T = T;
+          // T = (tol_wall + tol_face) / angle, as IntTools_Tools::ComputeIntRange does; tol_face ≈ δ/4 + 1e-7 after the plane fit
+          const dreal = Math.max(...sc.d), theta = dreal / (2 * h), T = (TOL + dreal / 4 + 1e-7) / theta; info.T = T;
           if (ui.unc) {
             const u = tube(a, b, T, mat(C.red, 0.10)); root.add(u);
-            [a, b].forEach(p => root.add(at(new THREE.Mesh(new THREE.SphereGeometry(T, 32, 20), mat(C.red, 0.08)), p.x, p.y, p.z)));
-            root.add(at(label(`position uncertainty T = tol / angle = ${fmtm(T)} (true size)`, '#d04a1a', 1), mid.x, mid.y + 0.9, T + 0.1));
+            root.add(new THREE.LineSegments(new THREE.EdgesGeometry(u.geometry, 30), lineMat(C.red)).translateX(0));
+            root.children[root.children.length - 1].position.copy(u.position); root.children[root.children.length - 1].quaternion.copy(u.quaternion);
+            root.add(at(label(`position uncertainty T = tol / angle = ${fmtm(T)}, drawn at true size`, '#d04a1a', 1), mid.x, mid.y + 0.9, T + 0.1));
           }
         }
       }
@@ -301,7 +303,7 @@
   function setView(v) {
     ui.view = v;
     clipPlanes.length = 0;
-    if (v === '3d') { camera.position.set(-5, 7.5, 13); controls.target.set(5, 1.6, 0); }
+    if (v === '3d') { camera.position.set(-7, 9, 19); controls.target.set(5, 1.8, 0); }
     if (v === 'sec') { camera.position.set(18, 2.9, 0.4); controls.target.set(5, 2.9, 0.4); clipPlanes.push(new THREE.Plane(new THREE.Vector3(-1, 0, 0), 5)); }
     if (v === 'front') { camera.position.set(5, 1.6, 17); controls.target.set(5, 1.6, 0); }
     renderer.clippingPlanes = clipPlanes;
