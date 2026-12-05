@@ -259,7 +259,7 @@
 
     // labels
     root.add(at(label('wall face (plane y = 0)', '#5a4d3b', 1), L * 0.72, 1.1, 0.12));
-    root.add(at(label('tool face', '#1f4f6a', 1), L * 0.25, yb - 0.35, 0.3));
+    root.add(at(label('tool face', '#1f4f6a', 1), L * 0.08, yb - 0.3, 0.3));
     root.add(at(label('shared edge', '#111', 1), L + 0.9, H + lift, 0.1));
 
     // section A–A and view B marks
@@ -303,7 +303,7 @@
   function setView(v) {
     ui.view = v;
     clipPlanes.length = 0;
-    if (v === '3d') { camera.position.set(-7, 9, 19); controls.target.set(5, 1.8, 0); }
+    if (v === '3d') { camera.position.set(-5, 7.5, 15); controls.target.set(5, 1.8, 0); }
     if (v === 'sec') { camera.position.set(18, 2.9, 0.4); controls.target.set(5, 2.9, 0.4); clipPlanes.push(new THREE.Plane(new THREE.Vector3(-1, 0, 0), 5)); }
     if (v === 'front') { camera.position.set(5, 1.6, 17); controls.target.set(5, 1.6, 0); }
     renderer.clippingPlanes = clipPlanes;
